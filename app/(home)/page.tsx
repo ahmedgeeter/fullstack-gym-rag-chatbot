@@ -38,7 +38,7 @@ export default async function HomePage() {
       fetchStorefront<ProductSummary[]>("/api/products?sort=newest&pageSize=4"),
       fetchStorefront<Category[]>("/api/categories"),
       fetchStorefront<Collection[]>("/api/collections"),
-      fetchStorefront<Review[]>("/api/reviews?status=APPROVED"),
+      fetchStorefront<Review[]>("/api/reviews"),
       fetchStorefront<CollectionDetail>("/api/collections/bundles"),
     ]);
 
@@ -261,12 +261,12 @@ export default async function HomePage() {
           </div>
         </section>
 
-        <section id="faq" className="px-6 pb-16">
+        <section id="reviews" className="px-6 pb-16">
           <div className="mx-auto w-full max-w-6xl space-y-6">
             <SectionHeading
               eyebrow="Reviews"
-              title="Verified customer impressions"
-              description="Recent feedback from studios and private clients across Europe."
+              title="Customer impressions"
+              description="Sample reviews that show how customer feedback appears."
             />
             {reviews.length ? (
               <div className="grid gap-6 md:grid-cols-3">

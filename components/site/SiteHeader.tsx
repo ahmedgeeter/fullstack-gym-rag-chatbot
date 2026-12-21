@@ -8,10 +8,9 @@ import { buttonClasses } from "@/components/ui/button";
 const navItems = [
   { label: "Shop", href: "/shop" },
   { label: "Collections", href: "/#collections" },
-  { label: "About", href: "/#home" },
-  { label: "Shipping & Returns", href: "/#assurance" },
-  { label: "FAQ", href: "/#faq" },
-  { label: "Contact", href: "/#footer" },
+  { label: "About", href: "/about" },
+  { label: "Shipping & Returns", href: "/shipping-returns" },
+  { label: "FAQ", href: "/faq" },
 ];
 
 export const SiteHeader = () => {
@@ -38,6 +37,9 @@ export const SiteHeader = () => {
         <div className="flex items-center gap-3">
           <div className="lg:hidden">
             <button
+              type="button"
+              aria-label="Menu"
+              aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="text-muted hover:text-foreground"
             >
@@ -46,11 +48,8 @@ export const SiteHeader = () => {
               </svg>
             </button>
           </div>
-          <Link href="/shop?panel=cart" className={buttonClasses("outline", "sm")}>
+          <Link href="/cart" className={buttonClasses("outline", "sm")}>
             Cart
-          </Link>
-          <Link href="/shop?panel=account" className={buttonClasses("ghost", "sm")}>
-            Account
           </Link>
         </div>
       </div>

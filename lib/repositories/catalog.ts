@@ -1,7 +1,23 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 
-type ReviewStatusValue = "PENDING" | "APPROVED" | "REJECTED";
-type ProductStatusValue = "DRAFT" | "ACTIVE" | "ARCHIVED";
+const images = { orderBy: { sortOrder: "asc" as const } };
+const activeCount = { select: { products: { where: { status: "ACTIVE" as const } } } };
+
+// Reviews are public, so only the reviewer's name leaves the database.
+const publicReview = {
+  where: { status: "APPROVED" as const },
+  orderBy: { createdAt: "desc" as const },
+  include: { customer: { select: { firstName: true, lastName: true } } },
+};
+
+const withRating = <T extends { reviews: Array<{ rating: number }> }>(product: T) => ({
+  ...product,
+  averageRating: product.reviews.length
+    ? product.reviews.reduce((sum, review) => sum + review.rating, 0) / product.reviews.length
+    : 0,
+  reviewCount: product.reviews.length,
+});
 
 export type ProductQuery = {
   page: number;
@@ -19,27 +35,19 @@ export type ProductQuery = {
 };
 
 export const getCategories = async () => {
-  const categories = (await prisma.category.findMany({
+  const categories = await prisma.category.findMany({
     orderBy: { sortOrder: "asc" },
-    include: { _count: { select: { products: true } } },
-  })) as Array<Record<string, unknown> & { _count: { products: number } }>;
-
-  return categories.map((category: (typeof categories)[number]) => ({
-    ...category,
-    productCount: category._count.products,
-  }));
+    include: { _count: activeCount },
+  });
+  return categories.map(({ _count, ...category }) => ({ ...category, productCount: _count.products }));
 };
 
 export const getBrands = async () => {
-  const brands = (await prisma.brand.findMany({
+  const brands = await prisma.brand.findMany({
     orderBy: { name: "asc" },
-    include: { _count: { select: { products: true } } },
-  })) as Array<Record<string, unknown> & { _count: { products: number } }>;
-
-  return brands.map((brand: (typeof brands)[number]) => ({
-    ...brand,
-    productCount: brand._count.products,
-  }));
+    include: { _count: activeCount },
+  });
+  return brands.map(({ _count, ...brand }) => ({ ...brand, productCount: _count.products }));
 };
 
 export const getCollections = async () => {
@@ -53,26 +61,25 @@ export const getCollectionBySlug = async (slug: string) => {
     where: { slug },
     include: {
       products: {
+        where: { product: { status: "ACTIVE" } },
         orderBy: { sortOrder: "asc" },
         include: {
           product: {
-            include: { images: true, category: true, brand: true },
+            include: {
+              images,
+              category: true,
+              brand: true,
+              reviews: { where: { status: "APPROVED" }, select: { rating: true } },
+            },
           },
         },
       },
     },
   });
+  if (!collection) return null;
 
-  if (!collection) {
-    return null;
-  }
-
-  return {
-    ...collection,
-    items: collection.products.map(
-      (entry: { product: Record<string, unknown> }) => entry.product
-    ),
-  };
+  const { products, ...rest } = collection;
+  return { ...rest, items: products.map((entry) => withRating(entry.product)) };
 };
 
 export const getProducts = async (query: ProductQuery) => {
@@ -80,9 +87,7 @@ export const getProducts = async (query: ProductQuery) => {
   const pageSize = query.pageSize ?? 12;
   const skip = (page - 1) * pageSize;
 
-  const where: Record<string, unknown> = {
-    status: "ACTIVE" as ProductStatusValue,
-  };
+  const where: Prisma.ProductWhereInput = { status: "ACTIVE" };
 
   if (query.category) {
     where.category = { slug: query.category };
@@ -100,11 +105,8 @@ export const getProducts = async (query: ProductQuery) => {
     ];
   }
 
-  if (query.minPrice || query.maxPrice) {
-    where.price = {
-      ...(query.minPrice ? { gte: query.minPrice } : {}),
-      ...(query.maxPrice ? { lte: query.maxPrice } : {}),
-    };
+  if (query.minPrice !== undefined || query.maxPrice !== undefined) {
+    where.price = { gte: query.minPrice, lte: query.maxPrice };
   }
 
   if (query.usageType) {
@@ -123,7 +125,7 @@ export const getProducts = async (query: ProductQuery) => {
     where.featured = query.featured;
   }
 
-  const orderBy = (() => {
+  const orderBy = ((): Prisma.ProductOrderByWithRelationInput[] => {
     switch (query.sort) {
       case "price-asc":
         return [{ price: "asc" }];
@@ -140,33 +142,22 @@ export const getProducts = async (query: ProductQuery) => {
     prisma.product.count({ where }),
     prisma.product.findMany({
       where,
-      orderBy: orderBy as any,
+      orderBy,
       skip,
       take: pageSize,
       include: {
-        images: true,
+        images,
         brand: true,
         category: true,
         reviews: {
-          where: { status: "APPROVED" as ReviewStatusValue },
+          where: { status: "APPROVED" },
           select: { rating: true },
         },
       },
     }),
   ]);
 
-  const items = products.map((product: (typeof products)[number]) => {
-    const ratings = product.reviews.map((review: { rating: number }) => review.rating);
-    const averageRating = ratings.length
-      ? ratings.reduce((sum: number, rating: number) => sum + rating, 0) / ratings.length
-      : 0;
-
-    return {
-      ...product,
-      averageRating,
-      reviewCount: ratings.length,
-    };
-  });
+  const items = products.map(withRating);
 
   const totalPages = Math.ceil(total / pageSize);
 
@@ -174,94 +165,32 @@ export const getProducts = async (query: ProductQuery) => {
 };
 
 export const getProductBySlug = async (slug: string) => {
-  const product = await prisma.product.findUnique({
-    where: { slug },
+  const product = await prisma.product.findFirst({
+    where: { slug, status: "ACTIVE" },
     include: {
-      images: true,
+      images,
       specifications: { orderBy: { sortOrder: "asc" } },
       brand: true,
       category: true,
-      inventory: true,
-      reviews: {
-        where: { status: "APPROVED" as ReviewStatusValue },
-        orderBy: { createdAt: "desc" },
-        include: { customer: true },
-      },
+      reviews: publicReview,
     },
   });
-
-  if (!product) {
-    return null;
-  }
-
-  const ratings = product.reviews.map((review: { rating: number }) => review.rating);
-  const averageRating = ratings.length
-    ? ratings.reduce((sum: number, rating: number) => sum + rating, 0) / ratings.length
-    : 0;
-
-  return {
-    ...product,
-    averageRating,
-    reviewCount: ratings.length,
-  };
+  return product && withRating(product);
 };
 
-export const getProductReviews = async (slug: string, status?: ReviewStatusValue) => {
-  const product = await prisma.product.findUnique({ where: { slug } });
-
-  if (!product) {
-    return null;
-  }
-
-  const reviews = await prisma.review.findMany({
-    where: {
-      productId: product.id,
-      ...(status ? { status } : { status: "APPROVED" as ReviewStatusValue }),
-    },
-    orderBy: { createdAt: "desc" },
-    include: { customer: true },
+export const getProductReviews = async (slug: string) => {
+  const product = await prisma.product.findFirst({
+    where: { slug, status: "ACTIVE" },
+    include: { reviews: publicReview },
   });
-
-  return { productId: product.id, reviews };
+  return product?.reviews ?? null;
 };
 
-export const getReviews = async (filters: {
-  productSlug?: string;
-  status?: ReviewStatusValue;
-}) => {
-  if (filters.productSlug) {
-    const product = await prisma.product.findUnique({ where: { slug: filters.productSlug } });
-    if (!product) {
-      return [];
-    }
-
-    return prisma.review.findMany({
-      where: {
-        productId: product.id,
-        ...(filters.status ? { status: filters.status } : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      include: { customer: true },
-    });
-  }
-
-  return prisma.review.findMany({
-    where: {
-      ...(filters.status ? { status: filters.status } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    include: { customer: true },
+export const getReviews = async (productSlug?: string) =>
+  prisma.review.findMany({
+    ...publicReview,
+    where: { ...publicReview.where, ...(productSlug ? { product: { slug: productSlug } } : {}) },
   });
-};
-
-export const getHighlightedReviews = async (limit = 4) => {
-  return prisma.review.findMany({
-    where: { status: "APPROVED" as ReviewStatusValue },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-    include: { customer: true, product: true },
-  });
-};
 
 export const getFaqs = async () => {
   return prisma.fAQ.findMany({ orderBy: { sortOrder: "asc" } });

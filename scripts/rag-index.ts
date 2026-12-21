@@ -135,7 +135,8 @@ const indexKnowledge = async () => {
     const chunks = chunkText(entry.content);
 
     for (const chunk of chunks) {
-      const embedding = await embedText(chunk);
+      // The title often holds the words people ask with, so it is embedded too.
+      const embedding = await embedText(`${entry.title}\n${chunk}`);
       await prisma.knowledgeDocument.create({
         data: {
           source: entry.source,

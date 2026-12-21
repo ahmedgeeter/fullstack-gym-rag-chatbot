@@ -1,83 +1,97 @@
-import { prisma } from "@/lib/db/prisma";
+import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { getCartByToken } from "@/lib/repositories/cart";
+import { ApiException } from "@/lib/api/errors";
+import { prisma } from "@/lib/db/prisma";
 
-const toNumber = (value: unknown) => Number(value ?? 0);
-
-export const createOrderFromCart = async (guestToken: string, payload: {
+export type OrderDetails = {
   email: string;
   phone?: string;
   shippingAddress: Record<string, unknown>;
   billingAddress?: Record<string, unknown>;
   shippingMethodId?: string;
   paymentMethodId?: string;
-}) => {
-  const cart = await getCartByToken(guestToken);
+};
 
-  if (!cart || cart.items.length === 0) {
-    return null;
+type OrderLine = { productId: string; quantity: number };
+
+/** The chosen active method, or the first active one when none was chosen. */
+const pickMethod = (id?: string) => ({
+  where: { active: true, ...(id ? { id } : {}) },
+  orderBy: { sortOrder: "asc" as const },
+});
+
+/** Create an order at current catalog prices. */
+export const createOrder = async (
+  tx: Prisma.TransactionClient,
+  lines: OrderLine[],
+  details: OrderDetails
+) => {
+  const products = await tx.product.findMany({
+    where: { id: { in: lines.map((line) => line.productId) }, status: "ACTIVE" },
+  });
+  const byId = new Map(products.map((product) => [product.id, product]));
+
+  const items = lines.map(({ productId, quantity }) => {
+    const product = byId.get(productId);
+    if (!product || product.stockStatus === "OUT_OF_STOCK") {
+      throw new ApiException(
+        product ? `${product.name} is out of stock.` : "A product is no longer available.",
+        "PRODUCT_UNAVAILABLE",
+        409
+      );
+    }
+    return {
+      productId,
+      productName: product.name,
+      sku: product.sku,
+      unitPrice: product.price,
+      quantity,
+      lineTotal: product.price.mul(quantity),
+      productSnapshot: JSON.parse(JSON.stringify(product)) as Prisma.InputJsonValue,
+    };
+  });
+
+  const [shippingMethod, paymentMethod] = await Promise.all([
+    tx.shippingMethod.findFirst(pickMethod(details.shippingMethodId)),
+    tx.paymentMethod.findFirst(pickMethod(details.paymentMethodId)),
+  ]);
+  if (!shippingMethod || !paymentMethod) {
+    throw new ApiException("Choose a valid shipping and payment method.", "METHOD_UNAVAILABLE", 422);
   }
 
-  const shippingMethod = payload.shippingMethodId
-    ? await prisma.shippingMethod.findUnique({ where: { id: payload.shippingMethodId } })
-    : await prisma.shippingMethod.findFirst({ where: { active: true }, orderBy: { sortOrder: "asc" } });
+  const subtotal = items.reduce((sum, item) => sum.add(item.lineTotal), new Prisma.Decimal(0));
 
-  const paymentMethod = payload.paymentMethodId
-    ? await prisma.paymentMethod.findUnique({ where: { id: payload.paymentMethodId } })
-    : await prisma.paymentMethod.findFirst({ where: { active: true }, orderBy: { sortOrder: "asc" } });
-
-  const subtotal = cart.items.reduce(
-    (sum, item) => sum + toNumber(item.unitPrice) * item.quantity,
-    0
-  );
-  const shippingTotal = shippingMethod ? toNumber(shippingMethod.price) : 0;
-  const taxTotal = 0;
-  const discountTotal = 0;
-  const total = subtotal + shippingTotal + taxTotal - discountTotal;
-
-  const orderNumber = `CM-${Date.now().toString(36).toUpperCase()}`;
-
-  const order = await prisma.order.create({
+  return tx.order.create({
     data: {
-      orderNumber,
-      guestEmail: payload.email,
+      orderNumber: `CM-${randomBytes(5).toString("hex").toUpperCase()}`,
+      guestEmail: details.email,
       subtotal,
-      shippingTotal,
-      taxTotal,
-      discountTotal,
-      total,
-      currency: cart.currency,
-      shippingMethodId: shippingMethod?.id,
-      paymentMethodId: paymentMethod?.id,
-      shippingAddressSnapshot: payload.shippingAddress as Prisma.InputJsonValue,
-      billingAddressSnapshot: payload.billingAddress as Prisma.InputJsonValue,
-      items: {
-        create: cart.items.map((item) => {
-          const product = item.product as {
-            id?: string;
-            name?: string;
-            sku?: string;
-          };
-
-          return {
-            productId: typeof product.id === "string" ? product.id : null,
-            productName: String(product.name ?? ""),
-            sku: String(product.sku ?? ""),
-            unitPrice: toNumber(item.unitPrice),
-            quantity: item.quantity,
-            lineTotal: toNumber(item.unitPrice) * item.quantity,
-            productSnapshot: item.product as Prisma.InputJsonValue,
-          };
-        }),
-      },
+      shippingTotal: shippingMethod.price,
+      taxTotal: 0, // Catalog prices include VAT.
+      discountTotal: 0,
+      total: subtotal.add(shippingMethod.price),
+      currency: "EUR",
+      shippingMethodId: shippingMethod.id,
+      paymentMethodId: paymentMethod.id,
+      shippingAddressSnapshot: { ...details.shippingAddress, phone: details.phone } as Prisma.InputJsonValue,
+      billingAddressSnapshot: details.billingAddress as Prisma.InputJsonValue | undefined,
+      items: { create: items },
     },
-    include: { items: true },
+    include: { items: true, shippingMethod: true, paymentMethod: true },
   });
-
-  await prisma.cart.update({
-    where: { id: cart.id },
-    data: { status: "ORDERED" },
-  });
-
-  return order;
 };
+
+export const createOrderFromCart = async (guestToken: string, details: OrderDetails) =>
+  prisma.$transaction(async (tx) => {
+    const cart = await tx.cart.findUnique({ where: { guestToken }, include: { items: true } });
+    if (!cart?.items.length) return null;
+
+    // Only one request can close the cart, so a double click makes one order.
+    const closed = await tx.cart.updateMany({
+      where: { id: cart.id, status: "ACTIVE" },
+      data: { status: "ORDERED" },
+    });
+    if (!closed.count) return null;
+
+    return createOrder(tx, cart.items, details);
+  });

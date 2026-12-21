@@ -1,14 +1,10 @@
-import { prisma } from "@/lib/db/prisma";
+import { getCollections } from "@/lib/repositories/catalog";
 import { respondSuccess } from "@/lib/api/response";
 import { handleApiError } from "@/lib/api/errors";
 
 export async function GET() {
   try {
-    const collections = await prisma.collection.findMany({
-      orderBy: [{ featured: "desc" }, { sortOrder: "asc" }],
-    });
-
-    return respondSuccess(collections);
+    return respondSuccess(await getCollections());
   } catch (error) {
     return handleApiError(error);
   }

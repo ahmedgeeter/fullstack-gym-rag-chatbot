@@ -2,10 +2,10 @@ import { RatingStars } from "@/components/products/RatingStars";
 import type { Review } from "@/types/catalog";
 
 const formatName = (review: Review) => {
-  if (!review.customer) return "Verified customer";
+  if (!review.customer) return "Customer";
   const first = review.customer.firstName ?? "";
   const last = review.customer.lastName ?? "";
-  return `${first} ${last}`.trim() || "Verified customer";
+  return `${first} ${last}`.trim() || "Customer";
 };
 
 export const ReviewCard = ({ review }: { review: Review }) => (

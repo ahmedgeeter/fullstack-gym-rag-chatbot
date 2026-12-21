@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
-import { OrderStatus, PaymentStatus, ShippingStatus, ReviewStatus, Prisma } from "@prisma/client";
+import type { OrderStatus, PaymentStatus, ReviewStatus, ShippingStatus } from "@prisma/client";
+import { createOrder, type OrderDetails } from "@/lib/services/checkout";
 
 export type AdminProductInput = {
   name: string;
@@ -40,16 +41,6 @@ export type AdminProductInput = {
     value: string;
     sortOrder?: number;
   }>;
-};
-
-export type AdminOrderCreateInput = {
-  email: string;
-  phone?: string;
-  shippingAddress: Record<string, unknown>;
-  billingAddress?: Record<string, unknown>;
-  shippingMethodId?: string;
-  paymentMethodId?: string;
-  items: Array<{ productId: string; quantity: number }>;
 };
 
 const cleanUndefined = <T extends Record<string, unknown>>(input: T) =>
@@ -283,82 +274,9 @@ export const cancelAdminOrder = async (id: string) => {
   });
 };
 
-export const createAdminOrder = async (payload: AdminOrderCreateInput) => {
-  const productIds = payload.items.map((item) => item.productId);
-  const products = (await prisma.product.findMany({
-    where: { id: { in: productIds } },
-  })) as Array<{ id: string; price: unknown; name: string; sku: string }>;
-
-  const productMap = new Map(
-    products.map((product: (typeof products)[number]) => [product.id, product])
-  );
-  const lineItems = payload.items
-    .map((item) => {
-      const product = productMap.get(item.productId);
-      if (!product) {
-        return null;
-      }
-
-      return {
-        product,
-        quantity: item.quantity,
-        unitPrice: Number(product.price),
-        lineTotal: Number(product.price) * item.quantity,
-      };
-    })
-    .filter(Boolean) as Array<{
-    product: (typeof products)[number];
-    quantity: number;
-    unitPrice: number;
-    lineTotal: number;
-  }>;
-
-  const subtotal = lineItems.reduce((sum, item) => sum + item.lineTotal, 0);
-
-  const shippingMethod = payload.shippingMethodId
-    ? await prisma.shippingMethod.findUnique({ where: { id: payload.shippingMethodId } })
-    : await prisma.shippingMethod.findFirst({ where: { active: true }, orderBy: { sortOrder: "asc" } });
-
-  const paymentMethod = payload.paymentMethodId
-    ? await prisma.paymentMethod.findUnique({ where: { id: payload.paymentMethodId } })
-    : await prisma.paymentMethod.findFirst({ where: { active: true }, orderBy: { sortOrder: "asc" } });
-
-  const shippingTotal = shippingMethod ? Number(shippingMethod.price) : 0;
-  const taxTotal = 0;
-  const discountTotal = 0;
-  const total = subtotal + shippingTotal + taxTotal - discountTotal;
-
-  const orderNumber = `CM-${Date.now().toString(36).toUpperCase()}`;
-
-  return prisma.order.create({
-    data: {
-      orderNumber,
-      guestEmail: payload.email,
-      subtotal,
-      shippingTotal,
-      taxTotal,
-      discountTotal,
-      total,
-      currency: "EUR",
-      shippingMethodId: shippingMethod?.id,
-      paymentMethodId: paymentMethod?.id,
-      shippingAddressSnapshot: payload.shippingAddress as Prisma.InputJsonValue,
-      billingAddressSnapshot: payload.billingAddress as Prisma.InputJsonValue,
-      items: {
-        create: lineItems.map((item) => ({
-          productId: item.product.id,
-          productName: item.product.name,
-          sku: item.product.sku,
-          unitPrice: item.unitPrice,
-          quantity: item.quantity,
-          lineTotal: item.lineTotal,
-          productSnapshot: item.product as Prisma.InputJsonValue,
-        })),
-      },
-    },
-    include: { items: true },
-  });
-};
+export const createAdminOrder = async (
+  payload: OrderDetails & { items: Array<{ productId: string; quantity: number }> }
+) => prisma.$transaction((tx) => createOrder(tx, payload.items, payload));
 
 export const getAdminFaqs = async () => {
   return prisma.fAQ.findMany({ orderBy: { sortOrder: "asc" } });
@@ -400,10 +318,7 @@ export const getAdminReviews = async (filters: { status?: string; productSlug?: 
   }
 
   if (filters.productSlug) {
-    const product = await prisma.product.findUnique({ where: { slug: filters.productSlug } });
-    if (product) {
-      where.productId = product.id;
-    }
+    where.product = { slug: filters.productSlug };
   }
 
   return prisma.review.findMany({

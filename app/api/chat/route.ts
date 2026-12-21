@@ -1,156 +1,121 @@
-import { NextResponse } from "next/server";
+import { respondSuccess } from "@/lib/api/response";
+import { handleApiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/db/prisma";
 import { embedText } from "@/lib/rag/embeddings";
-import { retrieve, type DocumentVector } from "@/lib/rag/retrieval";
 import { buildSystemPrompt } from "@/lib/rag/prompt";
+import { retrieve, type DocumentVector } from "@/lib/rag/retrieval";
+import { chatSchema } from "@/lib/validators/chat";
 
 export const runtime = "nodejs";
 
-const groqApiKey = process.env.GROQ_API_KEY;
+const CACHE_TTL_MS = 1000 * 60 * 10;
+const MAX_CONTEXT_CHARS = 8000;
 
 let cachedDocs: DocumentVector[] | null = null;
 let cachedAt = 0;
-const CACHE_TTL_MS = 1000 * 60 * 10;
-
-const normalizeReply = (text: string) => {
-  const trimmed = text.trim();
-  if (!trimmed) return "";
-  if (trimmed.includes("\n")) {
-    return trimmed
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .join("\n");
-  }
-  return trimmed.replace(/([.!?])\s+/g, "$1\n");
-};
 
 const loadDocuments = async () => {
-  if (cachedDocs && Date.now() - cachedAt < CACHE_TTL_MS) {
-    return cachedDocs;
+  if (!cachedDocs || Date.now() - cachedAt >= CACHE_TTL_MS) {
+    const documents = await prisma.knowledgeDocument.findMany();
+    cachedDocs = documents.map((doc) => ({ ...doc, embedding: doc.embedding as number[] }));
+    cachedAt = Date.now();
   }
-
-  const documents = await prisma.knowledgeDocument.findMany();
-  cachedDocs = documents.map((doc) => ({
-    id: doc.id,
-    title: doc.title,
-    content: doc.content,
-    source: doc.source,
-    embedding: doc.embedding as number[],
-  }));
-  cachedAt = Date.now();
   return cachedDocs;
+};
+
+const categoryPatterns: Array<[RegExp, string]> = [
+  [/\b(treadmills?|run(ning)?)\b/i, "treadmills"],
+  [/\b(bikes?|cycl(e|ing)|spin(ning)?)\b/i, "exercise-bikes"],
+  [/\b(rowers?|rowing)\b/i, "rowing-machines"],
+  [/\bbench(es)?\b/i, "benches"],
+  [/\bdumbbells?\b/i, "adjustable-dumbbells"],
+  [/\b(racks?|rigs?|squats?)\b/i, "racks-rigs"],
+  [/\b(cables?|pulleys?)\b/i, "cable-systems"],
+  [/\b(mats?|bands?|accessor(y|ies))\b/i, "mats-accessories"],
+  [/\b(bundles?|studio setup|home gym)\b/i, "bundles"],
+];
+
+/** Current prices and delivery options, which the index may hold in an older version. */
+const loadLiveData = async (question: string) => {
+  const category = categoryPatterns.find(([pattern]) => pattern.test(question))?.[1];
+  const wantsCatalog =
+    category || /name|price|cost|list|catalog|recommend|suggest|looking for|need|best|compact/i.test(question);
+  const wantsShipping = /ship|deliver|return|refund|warranty|guarantee/i.test(question);
+
+  const [products, methods] = await Promise.all([
+    wantsCatalog
+      ? prisma.product.findMany({
+          where: { status: "ACTIVE", ...(category ? { category: { slug: category } } : {}) },
+          include: { category: true },
+          orderBy: { createdAt: "desc" },
+          take: 20,
+        })
+      : [],
+    wantsShipping
+      ? prisma.shippingMethod.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } })
+      : [],
+  ]);
+
+  return [
+    ...products.map(
+      (p) =>
+        `- ${p.name} [${p.category.name}]: €${p.price}. ${p.shortDescription} Warranty: ${p.warrantyMonths} months. Stock: ${p.stockStatus}.`
+    ),
+    ...methods.map((m) => `- ${m.name}: €${m.price} (${m.etaDays} days)`),
+  ].join("\n");
+};
+
+const askModel = async (system: string, messages: Array<{ role: string; content: string }>) => {
+  if (!process.env.GROQ_API_KEY) return "";
+
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: process.env.GROQ_CHAT_MODEL ?? "openai/gpt-oss-20b",
+        temperature: 0.2,
+        messages: [{ role: "system", content: system }, ...messages],
+      }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!response.ok) {
+      console.error("Groq answered", response.status, await response.text());
+      return "";
+    }
+    const data = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    return data.choices?.[0]?.message?.content?.trim() ?? "";
+  } catch (error) {
+    console.error("Groq request failed", error);
+    return "";
+  }
 };
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as {
-      messages?: Array<{ role: string; content: string }>;
-    };
-    const messages = body.messages ?? [];
-    const latest = messages[messages.length - 1]?.content ?? "";
+    const { messages } = chatSchema.parse(await request.json());
+    const question = messages[messages.length - 1].content;
 
-    if (!latest) {
-      return NextResponse.json({ error: "Message required" }, { status: 400 });
-    }
+    const [liveData, { documents }] = await Promise.all([
+      loadLiveData(question),
+      loadDocuments().then((docs) => retrieve(question, docs, embedText)),
+    ]);
+    const knowledge = documents.map((doc) => `${doc.title}\n${doc.content}`).join("\n---\n");
+    const context = `${liveData}\n\n${knowledge}`.slice(0, MAX_CONTEXT_CHARS);
 
-    const lower = latest.toLowerCase();
-    const wantsCatalog = /name|names|price|prices|list|catalog/i.test(lower);
-    const wantsShipping = /shipping|delivery|return|returns|refund/i.test(lower);
-    const wantsWarranty = /warranty|guarantee|coverage/i.test(lower);
-    const wantsRecommendation = /recommend|suggest|looking for|need|best|compact/i.test(lower);
-    const categoryMap: Array<[RegExp, string]> = [
-      [/treadmill|run/i, "treadmills"],
-      [/bike|cycle|spin/i, "exercise-bikes"],
-      [/rower|rowing/i, "rowing-machines"],
-      [/bench/i, "benches"],
-      [/dumbbell/i, "adjustable-dumbbells"],
-      [/rack|rig|squat/i, "racks-rigs"],
-      [/cable|pulley/i, "cable-systems"],
-      [/mat|band|accessory/i, "mats-accessories"],
-      [/bundle|studio setup|home gym/i, "bundles"],
-    ];
-    const matchedCategory = categoryMap.find(([pattern]) => pattern.test(lower))?.[1];
-    let dynamicContext = "";
-    const { documents } = await retrieve(latest, await loadDocuments(), embedText);
-    const knowledgeContext = documents.map(doc => `Source: ${doc.title}\n${doc.content}`).join("\n---\n");
-    
-    if (wantsCatalog || wantsRecommendation || matchedCategory) {
-      const catalogProducts = await prisma.product.findMany({
-        where: matchedCategory ? { category: { slug: matchedCategory } } : undefined,
-        include: { category: true },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-      });
-      if (catalogProducts.length) {
-        dynamicContext += "Related Catalog Products:\n" + catalogProducts.map(p => `- ${p.name} [${p.category?.name}]: €${p.price}. ${p.shortDescription}. Warranty: ${p.warrantyMonths} months.`).join("\n") + "\n\n";
-      }
-    }
+    const reply =
+      (await askModel(buildSystemPrompt(context), messages)) ||
+      (documents.length
+        ? `The assistant cannot write an answer right now. This is the closest information in the store:\n\n${documents[0].title}\n${documents[0].content}`
+        : "The assistant is not available right now. Please try again later.");
 
-    if (wantsShipping || wantsWarranty) {
-      const shippingMethods = await prisma.shippingMethod.findMany({ orderBy: { sortOrder: "asc" } });
-      if (shippingMethods.length) {
-        dynamicContext += "Shipping Methods:\n" + shippingMethods.map(m => `- ${m.name}: €${m.price} (ETA ${m.etaDays} days)`).join("\n") + "\n\n";
-      }
-    }
-    
-    const context = `Store Policies & Database Info:\n${knowledgeContext}\n\n${dynamicContext}`.slice(0, 6000);
-
-    if (!groqApiKey) {
-      return NextResponse.json({ data: { reply: "I am functioning in fallback mode since no API key is available. However, I am ready!" } });
-    }
-
-    const payload = {
-      model: process.env.GROQ_CHAT_MODEL ?? "openai/gpt-oss-20b",
-      temperature: 0.2,
-      messages: [
-        { role: "system", content: buildSystemPrompt() },
-        { role: "system", content: "You are Coremont Assist, an elite AI for a premium fitness brand. Answer queries accurately, intelligently, and elegantly. Use bullet points and paragraphs to organize your responses beautifully. Never say 'Based on the context', just answer naturally like a human expert. Impress the user with your precision." },
-        { role: "system", content: `Context Data:\n${context}` },
-        ...messages,
-      ],
-    };
-
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${groqApiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      const fallbackLines = documents.slice(0, 4).map((doc, index) => `${index + 1}. ${doc.title}`);
-      const reply = normalizeReply(
-        fallbackLines.length
-          ? `Here is what I can confirm right now:\n${fallbackLines.join("\n")}`
-          : "Please share a bit more detail so I can answer accurately."
-      );
-      return NextResponse.json({ data: { reply } });
-    }
-
-    const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-
-    let reply = normalizeReply(data.choices?.[0]?.message?.content ?? "");
-    if (!reply) {
-      const fallbackLines = documents.slice(0, 4).map((doc, index) => `${index + 1}. ${doc.title}`);
-      reply = normalizeReply(
-        fallbackLines.length
-          ? `Here is what I can confirm right now:\n${fallbackLines.join("\n")}`
-          : "Please share a bit more detail so I can answer accurately."
-      );
-    }
-
-    return NextResponse.json({
-      data: {
-        reply,
-      },
-    });
+    return respondSuccess({ reply });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return handleApiError(error);
   }
 }
