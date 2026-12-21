@@ -2,6 +2,7 @@ import { respondSuccess } from "@/lib/api/response";
 import { handleApiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/db/prisma";
 import { embedText } from "@/lib/rag/embeddings";
+import { loadKnowledge } from "@/lib/rag/knowledge";
 import { buildSystemPrompt } from "@/lib/rag/prompt";
 import { retrieve, type DocumentVector } from "@/lib/rag/retrieval";
 import { chatSchema } from "@/lib/validators/chat";
@@ -17,7 +18,10 @@ let cachedAt = 0;
 const loadDocuments = async () => {
   if (!cachedDocs || Date.now() - cachedAt >= CACHE_TTL_MS) {
     const documents = await prisma.knowledgeDocument.findMany();
-    cachedDocs = documents.map((doc) => ({ ...doc, embedding: doc.embedding as number[] }));
+    // Before the first `npm run rag:index`, search the same texts by keywords.
+    cachedDocs = documents.length
+      ? documents.map((doc) => ({ ...doc, embedding: doc.embedding as number[] }))
+      : (await loadKnowledge()).map((doc) => ({ ...doc, id: doc.source, embedding: [] }));
     cachedAt = Date.now();
   }
   return cachedDocs;

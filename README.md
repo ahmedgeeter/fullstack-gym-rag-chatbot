@@ -11,7 +11,7 @@ A demo online store for gym equipment, with a RAG assistant that answers from th
 ## What it does
 - Shop with filters, collections, product pages, a cart and a demo checkout. Nothing is charged or shipped.
 - RAG assistant: embeds the question with MiniLM, picks the 6 closest documents by cosine similarity, and sends them to the model with live prices and delivery options.
-- Falls back to keyword search when the index has no vectors or the embedding model cannot load, and shows the closest document when the language model is down.
+- Falls back to keyword search when the index is empty or the embedding model cannot load, and shows the closest document when the language model is down.
 - Admin API for products, orders, reviews and FAQs, closed unless the request carries `ADMIN_API_TOKEN`.
 
 ## Tech Stack

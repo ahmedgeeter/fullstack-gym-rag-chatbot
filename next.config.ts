@@ -2,9 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@xenova/transformers"],
-  // Loaded by the native binding at run time, so the tracer does not see it.
+  // Read at run time (native binding, policy pages), so the tracer does not see them.
   outputFileTracingIncludes: {
-    "/api/chat": ["node_modules/onnxruntime-node/bin/napi-v3/linux/x64/*"],
+    "/api/chat": ["node_modules/onnxruntime-node/bin/napi-v3/linux/x64/*", "content/knowledge/*.md"],
   },
   // onnxruntime ships binaries for every platform; the server only needs Linux x64.
   outputFileTracingExcludes: {
