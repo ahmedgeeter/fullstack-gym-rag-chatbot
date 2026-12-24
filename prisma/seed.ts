@@ -1,4 +1,11 @@
-import { PrismaClient } from "@prisma/client";
+import {
+  PrismaClient,
+  type FootprintTag,
+  type OrderStatus,
+  type PaymentStatus,
+  type ShippingStatus,
+  type UsageType,
+} from "@prisma/client";
 
 const prisma = new PrismaClient();
 
@@ -274,45 +281,6 @@ const faqs = [
     sortOrder: 8,
   },
 ];
-
-const productImages = {
-  treadmills: [
-    "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1517960413843-0aee8e2b3285?auto=format&fit=crop&w=1200&q=80",
-  ],
-  "exercise-bikes": [
-    "https://images.unsplash.com/photo-1526401485004-2c9509c1e1ce?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=1200&q=80",
-  ],
-  "rowing-machines": [
-    "https://images.unsplash.com/photo-1576678927484-cc907957088c?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1599058917212-d750089bc07f?auto=format&fit=crop&w=1200&q=80",
-  ],
-  benches: [
-    "https://images.unsplash.com/photo-1517838277536-f5f99be501b8?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1507398941214-572c25f4b1dc?auto=format&fit=crop&w=1200&q=80",
-  ],
-  "adjustable-dumbbells": [
-    "https://images.unsplash.com/photo-1599058918144-1ffabb6d4c53?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1549576490-b0b4831ef60a?auto=format&fit=crop&w=1200&q=80",
-  ],
-  "racks-rigs": [
-    "https://images.unsplash.com/photo-1507398941214-572c25f4b1dc?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1517838277536-f5f99be501b8?auto=format&fit=crop&w=1200&q=80",
-  ],
-  "cable-systems": [
-    "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1554344058-0030c3f3f0f3?auto=format&fit=crop&w=1200&q=80",
-  ],
-  "mats-accessories": [
-    "https://images.unsplash.com/photo-1556817411-31ae72fa3ea0?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1540574163026-643ea20ade25?auto=format&fit=crop&w=1200&q=80",
-  ],
-  bundles: [
-    "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1200&q=80",
-    "https://images.unsplash.com/photo-1507398941214-572c25f4b1dc?auto=format&fit=crop&w=1200&q=80",
-  ],
-};
 
 const productCatalog = [
   {
@@ -1525,8 +1493,8 @@ async function main() {
         material: product.material,
         maxUserWeight: product.maxUserWeight,
         assemblyRequired: product.assemblyRequired,
-        footprintTag: product.footprintTag as any,
-        usageType: product.usageType as any,
+        footprintTag: product.footprintTag as FootprintTag,
+        usageType: product.usageType as UsageType,
         lengthCm: product.lengthCm,
         widthCm: product.widthCm,
         heightCm: product.heightCm,
@@ -1634,9 +1602,9 @@ async function main() {
         orderNumber: `CM-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
         customerId: customer?.id ?? null,
         guestEmail: order.email,
-        status: order.status as any,
-        paymentStatus: order.paymentStatus as any,
-        shippingStatus: order.shippingStatus as any,
+        status: order.status as OrderStatus,
+        paymentStatus: order.paymentStatus as PaymentStatus,
+        shippingStatus: order.shippingStatus as ShippingStatus,
         subtotal,
         shippingTotal,
         taxTotal,
@@ -1670,20 +1638,10 @@ async function main() {
     });
   }
 
-  await prisma.adminUser.create({
-    data: {
-      name: "Coremont Admin",
-      email: "admin@coremont.eu",
-      role: "OWNER",
-      passwordHash: "change-me-in-production",
-    },
-  });
-
   await prisma.siteSetting.createMany({
     data: [
       { key: "brand_name", value: "Coremont" },
       { key: "support_email", value: "support@coremont.eu" },
-      { key: "support_phone", value: "+49 30 220 399" },
     ],
   });
 }

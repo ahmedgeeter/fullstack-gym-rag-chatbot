@@ -1,7 +1,7 @@
 import { checkoutSchema } from "@/lib/validators/checkout";
 import { respondSuccess, respondError } from "@/lib/api/response";
 import { handleApiError } from "@/lib/api/errors";
-import { getCartToken } from "@/lib/utils/cart";
+import { clearCartToken, getCartToken } from "@/lib/utils/cart";
 import { createOrderFromCart } from "@/lib/services/checkout";
 
 export async function POST(request: Request) {
@@ -22,6 +22,7 @@ export async function POST(request: Request) {
       );
     }
 
+    await clearCartToken();
     return respondSuccess(order, null, 201);
   } catch (error) {
     return handleApiError(error);

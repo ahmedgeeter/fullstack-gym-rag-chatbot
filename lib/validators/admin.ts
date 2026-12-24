@@ -8,13 +8,13 @@ const productBaseSchema = z.object({
   description: z.string().min(20),
   price: z.coerce.number().min(0),
   compareAtPrice: z.coerce.number().min(0).optional().nullable(),
-  featured: z.coerce.boolean().optional(),
+  featured: z.boolean().optional(),
   status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]).optional(),
   stockStatus: z.enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK"]).optional(),
   originCountry: z.string().min(2),
   material: z.string().min(2),
   maxUserWeight: z.coerce.number().int().min(1).optional().nullable(),
-  assemblyRequired: z.coerce.boolean().optional(),
+  assemblyRequired: z.boolean().optional(),
   footprintTag: z.enum(["COMPACT", "MEDIUM", "LARGE"]),
   usageType: z.enum(["HOME", "STUDIO", "COMMERCIAL"]),
   lengthCm: z.coerce.number().int().min(1).optional().nullable(),
@@ -37,7 +37,7 @@ const productBaseSchema = z.object({
   images: z
     .array(
       z.object({
-        url: z.string().url(),
+        url: z.string().regex(/^(\/|https:\/\/)/, "Use a site path or an https URL."),
         alt: z.string().min(2),
         sortOrder: z.coerce.number().int().min(0).optional(),
       })

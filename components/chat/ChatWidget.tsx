@@ -8,7 +8,6 @@ import { Sparkles, X, Send, Bot, User, Loader2 } from "lucide-react";
 type Message = { role: "user" | "assistant"; content: string };
 
 export const ChatWidget = () => {
-  const responseDelayMs = 2000;
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -29,7 +28,6 @@ export const ChatWidget = () => {
     setMessages(nextMessages);
     setInput("");
     setLoading(true);
-    const startedAt = Date.now();
 
     try {
       const response = await fetch("/api/chat", {
@@ -39,15 +37,10 @@ export const ChatWidget = () => {
       });
 
       const payload = (await response.json()) as { data?: { reply?: string } };
-      const reply = payload.data?.reply ?? "I’ll confirm and follow up shortly.";
-      
-      const elapsed = Date.now() - startedAt;
-      if (elapsed < responseDelayMs) {
-        await new Promise((resolve) => setTimeout(resolve, responseDelayMs - elapsed));
-      }
+      const reply = payload.data?.reply ?? "The assistant is not available right now. Please try again.";
       setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
     } catch {
-      setMessages((prev) => [...prev, { role: "assistant", content: "I couldn't process that. Could you rephrase?" }]);
+      setMessages((prev) => [...prev, { role: "assistant", content: "I could not reach the server. Please try again." }]);
     } finally {
       setLoading(false);
     }
@@ -112,6 +105,7 @@ export const ChatWidget = () => {
               <motion.button
                 whileHover={{ rotate: 90, scale: 1.1 }}
                 whileTap={{ scale: 0.9 }}
+                aria-label="Close chat"
                 onClick={() => setOpen(false)}
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-muted-foreground backdrop-blur-md transition-colors hover:bg-white/20 hover:text-foreground"
               >
@@ -186,6 +180,8 @@ export const ChatWidget = () => {
               <div className="relative flex items-center">
                 <input
                   value={input}
+                  maxLength={1000}
+                  aria-label="Message"
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleSend()}
                   placeholder="Message Intelligence..."
@@ -194,6 +190,7 @@ export const ChatWidget = () => {
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
+                  aria-label="Send message"
                   onClick={handleSend}
                   disabled={!canSend}
                   className="absolute right-1.5 flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-r from-accent to-[#d35400] text-white shadow-lg shadow-accent/20 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -209,6 +206,7 @@ export const ChatWidget = () => {
       <motion.button
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.9 }}
+        aria-label={open ? "Close chat" : "Open chat"}
         onClick={() => setOpen(!open)}
         className="relative flex h-[64px] w-[64px] items-center justify-center overflow-hidden bg-gradient-to-br from-accent via-[#e67e22] to-[#d35400] shadow-[0_15px_40px_rgba(230,126,34,0.4)] z-[9999] jelly-blob-btn"
       >

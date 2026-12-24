@@ -11,7 +11,7 @@ const optionalNumber = z.preprocess((value) => {
 export const productQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(48).default(12),
-  search: z.string().optional(),
+  search: z.string().max(100).optional(),
   category: z.string().optional(),
   brand: z.string().optional(),
   minPrice: optionalNumber,
@@ -19,7 +19,7 @@ export const productQuerySchema = z.object({
   usageType: z.enum(["HOME", "STUDIO", "COMMERCIAL"]).optional(),
   footprintTag: z.enum(["COMPACT", "MEDIUM", "LARGE"]).optional(),
   stockStatus: z.enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK"]).optional(),
-  featured: z.coerce.boolean().optional(),
+  featured: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   sort: z
     .enum(["featured", "price-asc", "price-desc", "newest"])
     .optional()

@@ -1,27 +1,25 @@
-import { cartUpdateSchema } from "@/lib/validators/cart";
 import { respondSuccess } from "@/lib/api/response";
 import { handleApiError } from "@/lib/api/errors";
+import { cartItemSchema } from "@/lib/validators/cart";
 import { getOrCreateCartToken } from "@/lib/utils/cart";
-import { ensureCart, replaceCartItems } from "@/lib/repositories/cart";
+import { ensureCart, setCartItem } from "@/lib/repositories/cart";
 
+/** Return the visitor's cart, creating it on the first visit. */
 export async function POST() {
   try {
     const { token, isNew } = await getOrCreateCartToken();
-    const cart = await ensureCart(token);
-
-    return respondSuccess(cart, null, isNew ? 201 : 200);
+    return respondSuccess(await ensureCart(token), null, isNew ? 201 : 200);
   } catch (error) {
     return handleApiError(error);
   }
 }
 
+/** Put a product in the cart, or change its quantity. */
 export async function PATCH(request: Request) {
   try {
-    const payload = cartUpdateSchema.parse(await request.json());
+    const { productId, quantity } = cartItemSchema.parse(await request.json());
     const { token } = await getOrCreateCartToken();
-    const cart = await replaceCartItems(token, payload.items);
-
-    return respondSuccess(cart);
+    return respondSuccess(await setCartItem(token, productId, quantity));
   } catch (error) {
     return handleApiError(error);
   }

@@ -202,8 +202,6 @@ const main = async () => {
   );
   const usedUrls = new Set();
 
-  const takeUrl = (pool) => pool.find((item) => !usedUrls.has(item)) ?? null;
-
   const downloadFromPool = async (pool, filePath, label) => {
     for (const url of pool) {
       if (usedUrls.has(url)) continue;

@@ -8,10 +8,7 @@ export async function GET(request: Request) {
     const searchParams = new URL(request.url).searchParams;
     const query = reviewQuerySchema.parse(Object.fromEntries(searchParams.entries()));
 
-    const reviews = await getReviews({
-      productSlug: query.productSlug,
-      status: query.status,
-    });
+    const reviews = await getReviews(query.productSlug);
 
     return respondSuccess(reviews, { total: reviews.length });
   } catch (error) {

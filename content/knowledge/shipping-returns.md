@@ -12,4 +12,4 @@ Returns:
 - Return labels and pickup can be arranged via support
 - Bundles must be returned as a complete set
 
-Need support? Contact support@coremont.eu for delivery updates or pickup scheduling.
+Coremont is a demo store, so no real orders are shipped.

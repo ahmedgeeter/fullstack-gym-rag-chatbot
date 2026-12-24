@@ -15,15 +15,13 @@ const footerLinks = [
     items: [
       { label: "Shipping & Returns", href: "/shipping-returns" },
       { label: "FAQ", href: "/faq" },
-      { label: "Contact", href: "/contact" },
+      { label: "Cart", href: "/cart" },
     ],
   },
   {
     title: "Company",
     items: [
       { label: "About Coremont", href: "/about" },
-      { label: "Materials & Care", href: "/about" },
-      { label: "Trade & Studio", href: "/contact" },
     ],
   },
 ];
@@ -37,10 +35,9 @@ export const SiteFooter = () => (
           <p className="text-sm text-muted">
             Premium European fitness equipment for home and studio training.
           </p>
-          <div className="text-sm text-muted">
-            <p>Support: support@coremont.eu</p>
-            <p>Phone: +49 30 220 399</p>
-          </div>
+          <p className="text-sm text-muted">
+            Portfolio demo: Coremont is a fictional brand and nothing is sold here.
+          </p>
         </div>
         <div className="grid gap-6 sm:grid-cols-3">
           {footerLinks.map((group) => (
@@ -62,8 +59,10 @@ export const SiteFooter = () => (
         </div>
       </div>
       <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6 text-xs text-muted">
-        <p>© 2026 Coremont. All rights reserved.</p>
-        <p>Designed for European training spaces.</p>
+        <p>Built by Ahmed Gaiter</p>
+        <a href="https://github.com/ahmedgeeter/fullstack-gym-rag-chatbot" className="hover:text-foreground">
+          Source code
+        </a>
       </div>
     </div>
   </footer>
