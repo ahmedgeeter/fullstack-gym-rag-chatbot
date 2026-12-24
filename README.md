@@ -1,4 +1,4 @@
-# Coremont — Premium Fitness Storefront + RAG Assistant
+# Coremont: demo gym store with a RAG assistant
 
 A demo online store for gym equipment, with a RAG assistant that answers from the catalog and store policies. Coremont is a fictional brand.
 
@@ -11,6 +11,7 @@ A demo online store for gym equipment, with a RAG assistant that answers from th
 ## What it does
 - Shop with filters, collections, product pages, a cart and a demo checkout. Nothing is charged or shipped.
 - RAG assistant: embeds the question with MiniLM, picks the 6 closest documents by cosine similarity, and sends them to the model with live prices and delivery options.
+- Answers in English or Arabic.
 - Falls back to keyword search when the index is empty or the embedding model cannot load, and shows the closest document when the language model is down.
 - Admin API for products, orders, reviews and FAQs, closed unless the request carries `ADMIN_API_TOKEN`.
 
@@ -50,5 +51,9 @@ npm run dev
 ## Limitations
 - Checkout is a demo: no payment, no emails, and stock levels do not change.
 - Products, reviews and customers are sample data.
-- The embedding model understands English only.
+- The embedding model understands English only, so Arabic questions are first translated by the language model. That adds one model call.
 - Search compares the question with every document in memory. That is fine for a catalog this small; a larger one would need pgvector.
+
+## Next
+1. Replace the English embedding model with a multilingual one and remove the translation step.
+2. Write a set of questions with known answers and measure how often the right document is found.

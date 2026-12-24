@@ -59,7 +59,7 @@ export const SiteFooter = () => (
         </div>
       </div>
       <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6 text-xs text-muted">
-        <p>Built by Ahmed Gaiter</p>
+        <p>Built by Ahmed Ekramy</p>
         <a href="https://github.com/ahmedgeeter/fullstack-gym-rag-chatbot" className="hover:text-foreground">
           Source code
         </a>

@@ -100,14 +100,26 @@ const askModel = async (system: string, messages: Array<{ role: string; content:
   }
 };
 
+/** The catalog, the keyword patterns and the embedding model are English, so search in English. */
+const toSearchQuery = async (question: string) => {
+  if (!/\p{Script=Arabic}/u.test(question)) return question;
+  const translated = await askModel(
+    "Translate the customer's message to English for a fitness equipment store search. Return only the translation.",
+    [{ role: "user", content: question }]
+  );
+  return translated || question;
+};
+
 export async function POST(request: Request) {
   try {
     const { messages } = chatSchema.parse(await request.json());
     const question = messages[messages.length - 1].content;
 
+    const query = await toSearchQuery(question);
+
     const [liveData, { documents }] = await Promise.all([
-      loadLiveData(question),
-      loadDocuments().then((docs) => retrieve(question, docs, embedText)),
+      loadLiveData(query),
+      loadDocuments().then((docs) => retrieve(query, docs, embedText)),
     ]);
     const knowledge = documents.map((doc) => `${doc.title}\n${doc.content}`).join("\n---\n");
     const context = `${liveData}\n\n${knowledge}`.slice(0, MAX_CONTEXT_CHARS);
